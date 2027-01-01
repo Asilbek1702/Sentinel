@@ -22,7 +22,7 @@ FastAPI application (:8000)
 
 Scan API --enqueue--> Redis broker --> Celery worker
                                        |
-                                       +-- currently placeholder only
+                                       +-- staging -> sandbox -> findings
 ```
 
 ## Backend layers
@@ -33,7 +33,9 @@ Scan API --enqueue--> Redis broker --> Celery worker
 - `app/db/`: SQLAlchemy `Base`, engine, session factory, dependency.
 - `app/models/`: persistence models and relationships.
 - `app/schemas/`: Pydantic request/response contracts.
-- `app/services/`: business logic and owner-scoped data access.
+- `app/services/`: business logic and owner-scoped data access. `scan_pipeline.py` orchestrates a scan for the worker.
+- `app/scanners/`: scanner engine. Pure output processing: `contracts.py` (finding contract and limits), `redaction.py`, `normalization.py` (paths, fingerprints, record collection), `bandit.py`, `gitleaks.py`. Execution: `staging.py` (sanitized source copy), `sandbox.py` (container isolation), `engine.py` (fixed commands).
+- `scanner-image/`: pinned scanner container image.
 - `app/workers/`: Celery app and asynchronous task entry points.
 - `alembic/`: schema migration history.
 - `tests/`: API tests using a separate test database and dependency overrides.
@@ -62,9 +64,11 @@ Important: a repository row is currently metadata only. It does not prove that S
 1. Authenticated user requests a scan for an owned repository.
 2. API creates a `Scan` row in `queued` state.
 3. API enqueues `sentinel.process_scan` in Celery and stores the task ID.
-4. Current worker marks the scan `running`, then `failed` because scanner pipeline is not configured.
+4. The worker atomically moves the scan from `queued` to `running`. A duplicate delivery cannot start it again.
+5. The source is staged and each tool runs in its own container. The worker polls the scan status and stops the container if the scan was cancelled.
+6. Findings and the final status are written in one transaction, only if the scan is still `running`.
 
-Expected future lifecycle: `queued -> running -> completed|failed|cancelled`, with real scanner execution inside a controlled isolation boundary.
+Lifecycle: `queued -> running -> completed|failed|cancelled`. `completed` means every requested tool finished; `warning_message` lists what was not covered. Until repository checkout exists, the source is the directory in `SCANNER_FIXTURE_DIR`.
 
 ### Findings
 
@@ -94,6 +98,8 @@ API -> PostgreSQL scan row -> Redis/Celery orchestrator
                                   |
                     owner-scoped persistence
 ```
+
+All steps exist today, but staging accepts only a trusted local directory. Parsers take raw report bytes plus the fixed source mount path and return a `ScannerParseResult`. An unusable report raises `ScannerOutputError`, whose message never contains scanner output.
 
 ### Trust boundaries
 

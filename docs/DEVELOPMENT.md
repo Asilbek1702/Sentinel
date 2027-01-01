@@ -78,7 +78,13 @@ cd backend
 celery -A app.workers.celery_app:celery_app worker --loglevel=info --pool=solo
 ```
 
-The `solo` pool is used for the known Windows development setup. The worker currently has a placeholder scan task; do not expect a real scan to complete.
+The `solo` pool is used for the known Windows development setup. The worker needs Docker and the scanner image (see "Tests" below for the build command).
+
+Repository checkout does not exist yet, so scans analyze a local test directory. Set an absolute path in the root `.env` and restart the worker; without it every scan fails with an explanation:
+
+```env
+SCANNER_FIXTURE_DIR=C:/path/to/test-project
+```
 
 ## Frontend
 
@@ -126,7 +132,27 @@ python -m pytest tests/ -v
 python -m compileall app tests
 ```
 
-Current known test baseline from owner report: 32 tests passed after changing the unauthenticated findings test expectation from 403 to 401. Re-run locally; never rely only on this historical report.
+Scanner unit tests need neither PostgreSQL nor Docker (settings still require the root `.env`):
+
+```powershell
+python -m pytest tests/scanners -v
+```
+
+Docker isolation tests run real containers and are skipped by default. Build the image once, and again after any change in `backend/scanner-image/`:
+
+```powershell
+docker build --platform linux/amd64 -t sentinel-scanner:bandit-1.9.4-gitleaks-8.30.1 scanner-image
+```
+
+```powershell
+$env:SENTINEL_DOCKER_TESTS = "1"; python -m pytest tests/docker -v; Remove-Item Env:SENTINEL_DOCKER_TESTS
+```
+
+Creating symbolic links on Windows requires Developer Mode or administrator rights; otherwise those staging tests are skipped. The junction test always runs on Windows.
+
+Do not run two pytest processes that use the database at the same time: they share `sentinel_test_db`, and each drops its tables at the end.
+
+Last verified baseline (2027-01-01): 194 passed and 3 platform-dependent tests skipped, plus 15 Docker tests passed separately. Re-run locally; never rely only on this historical report.
 
 A Starlette deprecation warning about using `httpx` with `starlette.testclient` has been observed. It did not fail tests. Do not change framework dependency versions without checking compatibility and rerunning the complete suite.
 

@@ -58,7 +58,8 @@ Do not run tests against the development database. Keep the test DB separate.
 - `branch`: required string.
 - `commit_hash`: nullable string; API currently accepts 7–40 hexadecimal characters.
 - `started_at`, `finished_at`: nullable timezone-aware timestamps.
-- `error_message`: nullable text/string field.
+- `error_message`: nullable text.
+- `warning_message`: nullable text; what a finished scan did not cover.
 - `created_at`, `updated_at`: timestamps.
 - Relationships: belongs to repository; has many findings with delete cascade.
 
@@ -90,7 +91,7 @@ User 1 --- N RefreshToken
 
 ## Migration chain
 
-The supplied snapshot has this linear migration chain:
+The migration chain is linear:
 
 ```text
 c78ea001418a  create repositories table
@@ -99,7 +100,8 @@ c78ea001418a  create repositories table
   -> 5f13a7711a2c  add repository user ownership
   -> 4ccce5360f3a  add scan model
   -> 591e36a18fbc  add celery task id to scans
-  -> 1ad18b3efb9d  add findings model  [snapshot head]
+  -> 1ad18b3efb9d  add findings model
+  -> 7c2e9a41d6b3  add scan warning message  [head]
 ```
 
 Always verify the real database state using `alembic current` and `alembic heads` before applying migrations. Do not assume the user's DB matches this snapshot.

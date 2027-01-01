@@ -81,15 +81,17 @@ Assume a repository may be intentionally malicious. Threat inputs include source
 
 ## Security review checklist for scanner changes
 
-- [ ] No target code is executed.
-- [ ] Scanner image and command are fixed/pinned.
-- [ ] Network disabled.
-- [ ] Read-only source mount only.
-- [ ] No secrets or Docker socket in container.
-- [ ] CPU/RAM/PID/time/output limits applied.
-- [ ] Path traversal and symlink handling tested.
-- [ ] Malformed/oversized output tested.
-- [ ] Secret redaction tested before persistence and logs.
-- [ ] Duplicate finding behavior tested.
-- [ ] Cross-user authorization remains intact.
-- [ ] Container cleanup verified on success, failure, and timeout.
+State after M2, as covered by automated tests. Repeat for every scanner change.
+
+- [x] No target code is executed.
+- [x] Scanner image and command are fixed/pinned.
+- [x] Network disabled.
+- [x] Read-only source mount only.
+- [x] No secrets or Docker socket in container.
+- [x] CPU/RAM/PID/time/output limits applied.
+- [x] Path traversal and symlink handling tested.
+- [x] Malformed/oversized output tested.
+- [x] Secret redaction tested before persistence and logs.
+- [x] Duplicate finding behavior tested.
+- [x] Cross-user authorization remains intact.
+- [x] Container cleanup verified on success, failure, and timeout.
