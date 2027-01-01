@@ -1,20 +1,24 @@
-"""Bounded, link-free copies of source trees for the scanner sandbox.
+"""Bounded, link-free copies of source for the scanner sandbox.
 
-The source directory must be chosen by trusted code, never by an API user,
-and must not be modified by untrusted processes while it is being copied.
+Source is either a Git archive or a local directory. A local directory must
+be chosen by trusted code, never by an API user, and must not be modified by
+untrusted processes while it is being copied.
 Nothing from the tree is executed or interpreted.
 """
 
 import logging
 import os
+import re
 import shutil
 import stat
+import tarfile
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from typing import BinaryIO
 
 
 logger = logging.getLogger(__name__)
@@ -56,6 +60,9 @@ class StagedSource:
     skipped_special: int = 0
     skipped_large: int = 0
     skipped_unreadable: int = 0
+    skipped_submodules: int = 0
+    # Exact commit the source was taken from, if it came from Git.
+    commit: str | None = None
 
     @property
     def is_partial(self) -> bool:
@@ -64,6 +71,7 @@ class StagedSource:
             or self.skipped_special
             or self.skipped_large
             or self.skipped_unreadable
+            or self.skipped_submodules
         )
 
 
@@ -71,6 +79,34 @@ def _is_link(info: os.stat_result) -> bool:
     # Windows junctions are reparse points but not symbolic links.
     attributes = getattr(info, "st_file_attributes", 0)
     return stat.S_ISLNK(info.st_mode) or bool(attributes & _REPARSE_POINT)
+
+
+def _write_file(
+    reader: BinaryIO,
+    target: Path,
+    staged: StagedSource,
+    limits: StagingLimits,
+) -> None:
+    # Count bytes actually read instead of trusting the reported size.
+    copied = 0
+    with open(target, "xb") as writer:
+        while chunk := reader.read(_CHUNK_SIZE):
+            copied += len(chunk)
+            if copied > limits.max_file_bytes:
+                break
+            if staged.total_bytes + copied > limits.max_total_bytes:
+                raise StagingError("Source exceeds the total size limit")
+            writer.write(chunk)
+
+    if copied > limits.max_file_bytes:
+        target.unlink()
+        staged.skipped_large += 1
+        return
+
+    # Readable by the unprivileged container user, never executable.
+    target.chmod(0o644)
+    staged.file_count += 1
+    staged.total_bytes += copied
 
 
 def _copy_file(
@@ -82,30 +118,10 @@ def _copy_file(
     descriptor = os.open(source, _OPEN_FLAGS)
 
     with os.fdopen(descriptor, "rb") as reader:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        if stat.S_ISREG(os.fstat(descriptor).st_mode):
+            _write_file(reader, target, staged, limits)
+        else:
             staged.skipped_special += 1
-            return
-
-        # Count bytes actually read instead of trusting the reported size.
-        copied = 0
-        with open(target, "xb") as writer:
-            while chunk := reader.read(_CHUNK_SIZE):
-                copied += len(chunk)
-                if copied > limits.max_file_bytes:
-                    break
-                if staged.total_bytes + copied > limits.max_total_bytes:
-                    raise StagingError("Source exceeds the total size limit")
-                writer.write(chunk)
-
-    if copied > limits.max_file_bytes:
-        target.unlink()
-        staged.skipped_large += 1
-        return
-
-    # Readable by the unprivileged container user, never executable.
-    target.chmod(0o644)
-    staged.file_count += 1
-    staged.total_bytes += copied
 
 
 def _copy_tree(
@@ -159,6 +175,128 @@ def _copy_tree(
                     staged.skipped_unreadable += 1
 
 
+def _member_parts(name: str, limits: StagingLimits) -> list[str] | None:
+    """Split an archive path, or return None if it cannot be created safely."""
+    parts = name.split("/")
+
+    if len(parts) > limits.max_depth + 1:
+        raise StagingError("Source exceeds the directory depth limit")
+
+    for part in parts:
+        if (
+            part in ("", ".", "..")
+            or part.lower() == ".git"
+            or "\\" in part
+            or "\0" in part
+        ):
+            return None
+        # On Windows such names address devices or alternate data streams, or
+        # are silently changed.
+        if os.name == "nt" and (
+            re.search(r'[\x00-\x1f:*?"<>|]', part)
+            or part[-1] in " ."
+            or PureWindowsPath(part).is_reserved()
+        ):
+            return None
+
+    return parts
+
+
+def _extract_archive(
+    archive: BinaryIO,
+    staged: StagedSource,
+    limits: StagingLimits,
+) -> None:
+    """Unpack an uncompressed tar archive without using its metadata."""
+    staged.path.mkdir()
+    staged.path.chmod(0o755)
+    directories: set[tuple[str, ...]] = set()
+    used_directories: set[tuple[str, ...]] = set()
+    entries_seen = 0
+
+    with tarfile.open(fileobj=archive, mode="r:") as tar:
+        # Written by "git archive".
+        commit = tar.pax_headers.get("comment", "")
+        if re.fullmatch(r"[0-9a-f]{40}", commit):
+            staged.commit = commit
+
+        while (member := tar.next()) is not None:
+            # tarfile remembers every member; the archive may hold many.
+            tar.members.clear()
+            entries_seen += 1
+            if entries_seen > limits.max_entries:
+                raise StagingError("Source exceeds the file count limit")
+
+            parts = _member_parts(member.name, limits)
+            if parts is None:
+                staged.skipped_unreadable += 1
+                continue
+
+            used_directories.add(tuple(parts[:-1]))
+
+            if member.isdir():
+                directories.add(tuple(parts))
+            elif member.issym() or member.islnk():
+                staged.skipped_links += 1
+            elif not member.isreg():
+                staged.skipped_special += 1
+            elif member.size > limits.max_file_bytes:
+                staged.skipped_large += 1
+            else:
+                target = staged.path.joinpath(*parts)
+                try:
+                    # Nothing below the root can be a link: none are created.
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    _write_file(
+                        tar.extractfile(member), target, staged, limits
+                    )
+                # ValueError: the name cannot be encoded on this system.
+                except (OSError, ValueError):
+                    staged.skipped_unreadable += 1
+
+    # Git does not store empty directories; in an archive they are submodules.
+    staged.skipped_submodules = len(directories - used_directories)
+
+
+@contextmanager
+def _workspace() -> Iterator[Path]:
+    # Private (0700); only its "repo" child is ever mounted.
+    workspace = Path(tempfile.mkdtemp(prefix=_WORKSPACE_PREFIX))
+
+    try:
+        yield workspace
+    finally:
+        try:
+            shutil.rmtree(workspace)
+        except OSError:
+            logger.error("Could not remove staging workspace %s", workspace)
+
+
+@contextmanager
+def staged_archive(
+    download: Callable[[BinaryIO], None],
+    limits: StagingLimits = DEFAULT_LIMITS,
+) -> Iterator[StagedSource]:
+    """Yield a sanitized copy of a Git archive and always remove it.
+
+    ``download`` writes the archive to the file it is given.
+    """
+    with _workspace() as workspace:
+        archive_path = workspace / "source.tar"
+        with open(archive_path, "xb") as archive:
+            download(archive)
+
+        staged = StagedSource(path=workspace / "repo")
+        try:
+            with open(archive_path, "rb") as archive:
+                _extract_archive(archive, staged, limits)
+        except tarfile.TarError:
+            raise StagingError("Source archive is invalid") from None
+        archive_path.unlink()
+
+        yield staged
+
+
 @contextmanager
 def staged_source(
     source: Path,
@@ -173,18 +311,10 @@ def staged_source(
     if info is None or _is_link(info) or not stat.S_ISDIR(info.st_mode):
         raise StagingError("Source is not a directory")
 
-    # The workspace is private (0700); only its child is mounted.
-    workspace = Path(tempfile.mkdtemp(prefix=_WORKSPACE_PREFIX))
-
-    try:
+    with _workspace() as workspace:
         staged = StagedSource(path=workspace / "repo")
         _copy_tree(source, staged, limits)
         yield staged
-    finally:
-        try:
-            shutil.rmtree(workspace)
-        except OSError:
-            logger.error("Could not remove staging workspace %s", workspace)
 
 
 def remove_stale_workspaces(max_age_seconds: float) -> int:

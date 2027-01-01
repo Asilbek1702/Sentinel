@@ -1,5 +1,6 @@
 """Scan pipeline with the scanners mocked and a real test database."""
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -12,6 +13,7 @@ from app.models.repository import Repository
 from app.models.scan import Scan
 from app.models.user import User
 from app.scanners.bandit import parse_bandit_output
+from app.scanners.checkout import CheckoutError
 from app.scanners.contracts import ScannerOutputError
 from app.scanners.gitleaks import parse_gitleaks_output
 from app.scanners.sandbox import (
@@ -19,6 +21,7 @@ from app.scanners.sandbox import (
     ScannerExecutionError,
     ScannerTimeoutError,
 )
+from app.scanners.staging import StagedSource
 from app.services import scan_pipeline
 from app.services.scan_pipeline import (
     FIXTURE_WARNING,
@@ -138,16 +141,82 @@ def test_no_findings_is_a_successful_scan(
     assert count_findings(db_session, scan) == 0
 
 
-def test_nothing_is_scanned_without_a_configured_source(
-    make_scan, scanner, process, monkeypatch
-):
+@pytest.fixture
+def checkout(monkeypatch, scanner, tmp_path):
+    """Scan the repository itself, with the download replaced by a fake."""
+    fake = SimpleNamespace(
+        calls=[], error=None, staged=StagedSource(path=tmp_path / "staged")
+    )
+
+    @contextmanager
+    def checked_out_repository(url, branch, commit, is_cancelled):
+        fake.calls.append((url, branch, commit))
+        assert is_cancelled() is False
+        if fake.error:
+            raise fake.error
+        yield fake.staged
+
     monkeypatch.setattr(settings, "SCANNER_FIXTURE_DIR", None)
+    monkeypatch.setattr(
+        scan_pipeline, "checked_out_repository", checked_out_repository
+    )
+    return fake
+
+
+def test_repository_is_checked_out_by_default(
+    db_session, make_scan, repository, scanner, checkout, process
+):
+    repository.url = "https://github.com/o/r"
+    checkout.staged.commit = "a" * 40
+
+    _, scan = process(make_scan(branch="develop"))
+
+    assert checkout.calls == [("https://github.com/o/r", "develop", None)]
+    assert scan.status == "completed"
+    assert scan.commit_hash == "a" * 40
+    assert scan.warning_message is None
+    assert count_findings(db_session, scan) == 2
+
+
+def test_requested_commit_is_kept(make_scan, scanner, checkout, process):
+    _, scan = process(make_scan(commit_hash="b" * 40))
+
+    assert checkout.calls[0][2] == "b" * 40
+    assert scan.commit_hash == "b" * 40
+
+
+def test_submodules_are_reported_as_not_covered(
+    make_scan, scanner, checkout, process
+):
+    checkout.staged.skipped_submodules = 2
+
+    _, scan = process(make_scan())
+
+    assert scan.warning_message == "Incomplete scan (submodules skipped: 2)."
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (
+            CheckoutError("The repository is too large"),
+            "Source could not be prepared: The repository is too large.",
+        ),
+        (
+            ScannerExecutionError("Docker is not available"),
+            "Source could not be prepared: Docker is not available.",
+        ),
+    ],
+)
+def test_checkout_failure_fails_the_scan(
+    make_scan, scanner, checkout, process, error, message
+):
+    checkout.error = error
 
     _, scan = process(make_scan())
 
     assert scanner.tools == []
-    assert scan.status == "failed"
-    assert "not available" in scan.error_message
+    assert (scan.status, scan.error_message) == ("failed", message)
 
 
 def test_unsupported_scan_type_fails(make_scan, scanner, process):

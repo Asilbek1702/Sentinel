@@ -23,8 +23,10 @@ celery_app.conf.update(
     task_acks_late=True,
     worker_prefetch_multiplier=1,
 
-    task_soft_time_limit=600,
-    task_time_limit=660,
+    # Must cover one checkout and every scanner of a full scan, and stay
+    # below scan_pipeline.STALE_AFTER.
+    task_soft_time_limit=900,
+    task_time_limit=960,
 
     result_expires=3600,
 )
