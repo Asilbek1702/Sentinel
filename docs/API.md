@@ -1,0 +1,98 @@
+# API reference (current implementation)
+
+Base URL: `http://127.0.0.1:8000/api/v1`
+Interactive OpenAPI docs: `http://127.0.0.1:8000/docs`
+
+Protected endpoints use `Authorization: Bearer <access_token>`. Missing/invalid bearer authentication returns `401` in the current implementation.
+
+## Health and root endpoints
+
+| Method | Path | Auth | Purpose |
+|---|---|---:|---|
+| GET | `/` | No | Application name/version/status |
+| GET | `/health` | No | Basic liveness |
+| GET | `/health/db` | No | PostgreSQL connectivity |
+| GET | `/health/redis` | No | Redis connectivity |
+
+## Authentication
+
+| Method | Path | Auth | Purpose |
+|---|---|---:|---|
+| POST | `/auth/register` | No | Register with email and password (8–128 chars) |
+| POST | `/auth/login` | No | Login; returns access and refresh tokens |
+| POST | `/auth/refresh` | No | Rotate refresh token and issue a new token pair |
+| GET | `/auth/me` | Yes | Return current active user |
+| POST | `/auth/logout` | No bearer requirement in current route | Revoke supplied refresh token |
+
+Request examples:
+
+```json
+POST /auth/register
+{
+  "email": "developer@example.com",
+  "password": "replace-with-a-test-password"
+}
+```
+
+```json
+POST /auth/login
+{
+  "email": "developer@example.com",
+  "password": "replace-with-a-test-password"
+}
+```
+
+The token response contains `access_token`, `refresh_token`, and `token_type`. Do not paste real tokens into logs, issues, or AI chats.
+
+## Repositories
+
+All repository endpoints require authentication and are scoped to the current user.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/repositories/` | List repositories; optional `search`, `language`, `skip`, `limit` |
+| POST | `/repositories/` | Create repository metadata |
+| GET | `/repositories/{repository_id}` | Get one owned repository |
+| PATCH | `/repositories/{repository_id}` | Update owned repository metadata |
+| DELETE | `/repositories/{repository_id}` | Delete owned repository (204) |
+
+Create payload fields: `name`, `full_name`, optional `description`, `language`, `language_color`, `default_branch`, `visibility`, `status`, `stars`, `url`. `visibility` is `private|public`; `status` is `connected|disconnected`.
+
+This is currently metadata CRUD. The API does not yet perform GitHub OAuth, remote repository validation, or source checkout.
+
+## Scans
+
+All scan endpoints require authentication and operate only on repositories owned by the current user.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/scans/repositories/{repository_id}` | Create scan and enqueue Celery task; returns 202 |
+| GET | `/scans/` | List scans; optional `repository_id`, `status`, `skip`, `limit` |
+| GET | `/scans/{scan_id}` | Get scan details |
+| POST | `/scans/{scan_id}/cancel` | Mark queued/running scan cancelled |
+
+`scan_type`: `full|sast|secrets|dependencies`; defaults to `full`. `branch` is optional in request; `commit_hash` accepts 7–40 hexadecimal characters.
+
+Important: current worker does not scan source code. It transitions the scan to `running` and then `failed` with `Scanner pipeline is not configured yet...`. Cancellation currently changes DB state but does not guarantee Celery task termination.
+
+## Findings
+
+All findings endpoints require authentication. Ownership is resolved through finding -> scan -> repository -> user.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/findings/` | List current user's findings; filters: `repository_id`, `scan_id`, `severity`, `tool`, `skip`, `limit` |
+| GET | `/findings/scans/{scan_id}` | List findings for one owned scan; filters: `severity`, `tool`, `skip`, `limit` |
+| GET | `/findings/{finding_id}` | Get one finding detail |
+
+Severity values: `critical|high|medium|low|info`. Confidence values: `high|medium|low`. List responses use `{items,total,skip,limit}`.
+
+## Error behavior
+
+- `401`: missing, invalid, expired, or otherwise unacceptable authentication.
+- `404`: resource not found or not owned by the current user (ownership is intentionally not disclosed).
+- `409`: duplicate repository or conflicting repository data.
+- `422`: request/schema validation error.
+- `503`: scan could not be queued when enqueueing fails.
+
+Treat this document as a snapshot. Update it when route contracts change. The generated OpenAPI schema is the runtime reference.

@@ -2,8 +2,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.finding import Finding
-from app.models.scan import Scan
 from app.models.repository import Repository
+from app.models.scan import Scan
 
 
 def get_scan_for_user(
@@ -30,31 +30,23 @@ def get_findings(
     tool: str | None = None,
     skip: int = 0,
     limit: int = 50,
-) -> tuple[list[Finding], int]:
-    scan = get_scan_for_user(db, scan_id, user_id)
+) -> tuple[list[Finding], int] | None:
+    # None means the scan does not exist or is not owned by this user.
+    if get_scan_for_user(db, scan_id, user_id) is None:
+        return None
 
-    if scan is None:
-        return [], 0
+    query = db.query(Finding).filter(Finding.scan_id == scan_id)
 
-    query = db.query(Finding).filter(
-        Finding.scan_id == scan_id,
-    )
-
-    if severity:
+    if severity is not None:
         query = query.filter(Finding.severity == severity)
 
-    if tool:
+    if tool is not None:
         query = query.filter(Finding.tool == tool)
 
-    total = query.with_entities(
-        func.count(Finding.id)
-    ).scalar() or 0
+    total = query.with_entities(func.count(Finding.id)).scalar() or 0
 
     items = (
-        query.order_by(
-            Finding.created_at.desc(),
-            Finding.id.desc(),
-        )
+        query.order_by(Finding.created_at.desc(), Finding.id.desc())
         .offset(skip)
         .limit(limit)
         .all()
@@ -78,3 +70,45 @@ def get_finding(
         )
         .first()
     )
+
+
+
+def get_user_findings(
+    db: Session,
+    user_id: int,
+    repository_id: int | None = None,
+    scan_id: int | None = None,
+    severity: str | None = None,
+    tool: str | None = None,
+    skip: int = 0,
+    limit: int = 50,
+) -> tuple[list[Finding], int]:
+    query = (
+        db.query(Finding)
+        .join(Scan, Finding.scan_id == Scan.id)
+        .join(Repository, Scan.repository_id == Repository.id)
+        .filter(Repository.user_id == user_id)
+    )
+
+    if repository_id is not None:
+        query = query.filter(Scan.repository_id == repository_id)
+
+    if scan_id is not None:
+        query = query.filter(Finding.scan_id == scan_id)
+
+    if severity is not None:
+        query = query.filter(Finding.severity == severity)
+
+    if tool is not None:
+        query = query.filter(Finding.tool == tool)
+
+    total = query.with_entities(func.count(Finding.id)).scalar() or 0
+
+    items = (
+        query.order_by(Finding.created_at.desc(), Finding.id.desc())
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+
+    return items, total
