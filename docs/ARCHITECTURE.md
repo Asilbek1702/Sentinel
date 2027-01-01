@@ -49,7 +49,8 @@ Keep API handlers thin. Scanner adapters and normalization should live in dedica
 1. Registration validates email/password and stores an Argon2 hash.
 2. Login verifies the password and issues an access JWT plus a random refresh token.
 3. Refresh tokens are hashed before database persistence and rotated on refresh.
-4. Protected endpoints use `HTTPBearer` and `get_current_user` to validate the JWT and load an active user.
+4. The browser uses `/auth/session` instead: the same credentials and rotation, but the refresh token is only ever sent in an HttpOnly, `SameSite=Strict` cookie limited to that path.
+5. Protected endpoints use `HTTPBearer` and `get_current_user` to validate the JWT and load an active user.
 
 ### Repository metadata
 
@@ -116,11 +117,15 @@ All steps exist today. Parsers take raw report bytes plus the fixed source mount
 - `src/layouts/AppLayout.tsx`: shared shell.
 - `src/components/layout/`: header/sidebar.
 - `src/components/repositories/`: repository cards and modals.
-- `src/pages/`: dashboard, repositories, placeholder pages.
-- `src/lib/api.ts`: Axios client, base URL from `VITE_API_URL` or local default.
-- `src/services/repositoryService.ts`: repository API calls.
+- `src/components/auth/`: session provider and route guard.
+- `src/components/scans/`, `src/components/findings/`, `src/components/common/`: scan, finding, and shared elements.
+- `src/pages/`: sign-in, dashboard, repositories, scans, vulnerabilities, placeholder pages.
+- `src/lib/api.ts`: Axios client and session handling.
+- `src/services/`: one file per API resource.
 
-The current UI has no completed authentication/session flow. Do not assume authenticated API calls work end-to-end from a fresh browser session until this is implemented and tested.
+The frontend always calls `/api/v1` on its own origin. Vite proxies it to the API during development; production needs a reverse proxy that does the same. This keeps the session cookie same-site.
+
+The access token exists only in memory. On a `401` the client renews it once, shared by all waiting requests and, through a browser lock, by all tabs, because each refresh token works only once. If renewal is rejected, cached data is cleared and the user returns to the sign-in page. Filters are stored in the URL. Active scans are polled every 2-5 seconds.
 
 ## Design direction
 

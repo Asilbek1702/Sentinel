@@ -1,6 +1,6 @@
 # Project status
 
-Last documentation baseline: 2027-01-01. This document describes the repository after milestones M1 (scanner contracts and parsers), M2 (source staging and sandbox), and M3 (Celery pipeline).
+Last documentation baseline: 2027-01-01. This document describes the repository after milestones M1 (scanner contracts and parsers), M2 (source staging and sandbox), M3 (Celery pipeline), public GitHub checkout (first part of M5), and the first part of M7 (frontend workflows).
 
 ## Implemented
 
@@ -50,13 +50,18 @@ Last documentation baseline: 2027-01-01. This document describes the repository 
 
 - React + TypeScript + Vite application shell.
 - Dark application layout with header/sidebar.
-- Dashboard page exists but its summary values are hard-coded placeholders.
-- Repository page supports listing, searching/filtering, create/edit/delete through the repository API service.
-- Remaining navigation pages currently render a generic placeholder component.
+- Registration, sign-in, and sign-out. The access token is kept in memory and the refresh token in an HttpOnly cookie; the session survives reloads and is renewed automatically.
+- Dashboard with real counts, recent scans, and findings by severity (`GET /dashboard/`).
+- Repository page supports listing, searching/filtering, create/edit/delete, and starting a scan.
+- Scans: list, details, live status by polling, start, cancel, errors, and warnings.
+- Vulnerabilities: current findings with severity, tool, and repository filters, sorted by severity, and a detail page with a link to the exact line on GitHub.
+- "Current" findings are those of the latest completed scan per repository and tool, so repeated scans do not count a problem twice.
+- Code Review, Reports, and Settings still render a placeholder.
+- Checked in a browser on 2027-01-01 against a real API, worker, and `pallets/flask`, including a failed and a cancelled scan, an expired access token, several pages loading at once, and a 375 px wide screen. There are no automated frontend tests.
 
 ### Tests
 
-Verified locally on 2027-01-01 (Python 3.11, PostgreSQL 17): 268 passed = 9 auth + 7 repository + 7 scan + 9 findings + 1 scanner persistence + 32 scan pipeline + 203 scanner unit tests. 3 staging tests were skipped on Windows (symbolic links and FIFOs); the same cases were checked once manually in a Linux container. The 19 Docker tests, two of which contact GitHub, run separately and passed. The unauthenticated findings test still expected `403` in the repository although it had been reported as corrected; it now expects the actual `401`. Rerun tests locally before relying on this baseline.
+Verified locally on 2027-01-01 (Python 3.11, PostgreSQL 17): 288 passed = 9 auth + 8 browser session + 12 dashboard and findings summary + 7 repository + 7 scan + 9 findings + 1 scanner persistence + 32 scan pipeline + 203 scanner unit tests. 3 staging tests were skipped on Windows (symbolic links and FIFOs); the same cases were checked once manually in a Linux container. The 19 Docker tests, two of which contact GitHub, run separately and passed. The unauthenticated findings test still expected `403` in the repository although it had been reported as corrected; it now expects the actual `401`. Rerun tests locally before relying on this baseline.
 
 ## Implemented but intentionally incomplete
 
@@ -69,9 +74,8 @@ Verified locally on 2027-01-01 (Python 3.11, PostgreSQL 17): 268 passed = 9 auth
 - GitHub App installation, API synchronization, and private repositories.
 - Semgrep and Trivy.
 - AI provider abstraction, prompt design, code-context minimization, AI explanations, suggested patches.
-- Frontend authentication/session handling.
-- Functional Scans, Vulnerabilities, Code Review, Reports, and Settings pages.
-- Live Dashboard statistics and charts.
+- Functional Code Review, Reports, and Settings pages.
+- Automated frontend tests, password reset, and email verification.
 - Finding lifecycle states (open/confirmed/false-positive/fixed), triage, comments, suppression rules.
 - Production deployment configuration, observability, workspace/RBAC model, billing, and multi-tenant operational hardening.
 
@@ -84,8 +88,7 @@ Verified locally on 2027-01-01 (Python 3.11, PostgreSQL 17): 268 passed = 9 auth
 5. `Scan.commit_hash` validation currently accepts 7–40 hexadecimal characters (SHA-1-style upper bound); SHA-256 Git object IDs are not supported by the schema yet.
 6. Test fixtures create/drop tables with `Base.metadata.create_all/drop_all` against `sentinel_test_db`; they do not validate Alembic migration application.
 7. The project requirements are pinned but include a Starlette/httpx TestClient deprecation warning. It is non-blocking; do not blindly upgrade framework dependencies without compatibility tests.
-8. The current frontend API client does not show an authentication-token injection/session flow in the supplied snapshot. Repository requests may require further auth wiring.
-
+8. Resolved in M7: the frontend authenticates its requests.
 9. Resolved in M3: status changes are conditional and cannot overwrite a cancellation.
 10. Resolved in M3: interrupted scans are failed after 30 minutes. They are not restarted automatically.
 11. Redis has no password. It is published on `127.0.0.1` only; containers created before this change must be recreated.
@@ -99,7 +102,8 @@ Verified locally on 2027-01-01 (Python 3.11, PostgreSQL 17): 268 passed = 9 auth
 19. Repositories whose single-commit download or scan exceeds the limits fail instead of being scanned partially. Files stored in Git LFS are scanned only as pointers.
 20. Bandit reports every `assert` in test files (B101, low), which dominates the findings of typical projects. Triage and suppression do not exist yet.
 21. Git history is not scanned for secrets, because only the staged files are available to Gitleaks.
+22. Sign-in has no rate limit, and signing out does not invalidate the current access token, which stays valid until it expires (30 minutes by default).
 
 ## Immediate next milestone
 
-M7: frontend authentication, scan list and details, findings list, and a Dashboard based on real data. M4 (Semgrep, Trivy) follows. Private repositories need a registered GitHub App.
+M4: Semgrep and Trivy. Private repositories need a registered GitHub App.

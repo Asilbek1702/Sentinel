@@ -111,11 +111,7 @@ npm run lint
 npm run build
 ```
 
-Optional frontend API URL:
-
-```env
-VITE_API_URL=http://127.0.0.1:8000/api/v1
-```
+Vite forwards `/api` to `http://127.0.0.1:8000`. Set the environment variable `API_PROXY_TARGET` to use another address. `VITE_API_URL` is no longer used and can be removed from `frontend/.env.local`.
 
 ## Tests
 
@@ -156,7 +152,7 @@ Creating symbolic links on Windows requires Developer Mode or administrator righ
 
 Do not run two pytest processes that use the database at the same time: they share `sentinel_test_db`, and each drops its tables at the end.
 
-Last verified baseline (2027-01-01): 268 passed and 3 platform-dependent tests skipped, plus 19 Docker tests passed separately. Re-run locally; never rely only on this historical report.
+Last verified baseline (2027-01-01): 288 passed and 3 platform-dependent tests skipped, plus 19 Docker tests passed separately. Re-run locally; never rely only on this historical report.
 
 A Starlette deprecation warning about using `httpx` with `starlette.testclient` has been observed. It did not fail tests. Do not change framework dependency versions without checking compatibility and rerunning the complete suite.
 

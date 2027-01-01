@@ -47,6 +47,13 @@ These policies are implemented in `app/scanners/`. They are not persisted anywhe
 - **One commit, no history.** Secrets that exist only in older commits are not found.
 - **Private repositories:** GitHub App recommended over OAuth (read-only, selected repositories, short-lived tokens). Needs the owner to register the app.
 
+## Browser session (M7)
+
+- **Refresh token in an HttpOnly cookie, access token in memory.** Scripts on the page cannot read the long-lived token. `/auth/login` stays unchanged for API clients.
+- **Same origin for frontend and API** through a proxy, so the cookie can be `SameSite=Strict`, which prevents CSRF.
+- **Current findings** come from the latest completed scan per repository and tool, whatever its branch.
+- **Polling instead of WebSockets** for scan progress, because scans take seconds to minutes.
+
 ## Decisions still required
 
 - GitHub integration model: GitHub App vs OAuth app and exact least-privilege scopes.

@@ -23,6 +23,11 @@ Protected endpoints use `Authorization: Bearer <access_token>`. Missing/invalid 
 | POST | `/auth/refresh` | No | Rotate refresh token and issue a new token pair |
 | GET | `/auth/me` | Yes | Return current active user |
 | POST | `/auth/logout` | No bearer requirement in current route | Revoke supplied refresh token |
+| POST | `/auth/session` | No | Browser login; returns an access token and sets the refresh cookie |
+| POST | `/auth/session/refresh` | Cookie | Rotate the refresh cookie and return a new access token |
+| DELETE | `/auth/session` | Cookie | Revoke the refresh token and delete the cookie (204) |
+
+`/auth/session` is for the web frontend. The refresh token never appears in its responses, only in the `HttpOnly` cookie `sentinel_refresh` (`Secure` when `DEBUG` is false).
 
 Request examples:
 
@@ -85,11 +90,18 @@ All findings endpoints require authentication. Ownership is resolved through fin
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/findings/` | List current user's findings; filters: `repository_id`, `scan_id`, `severity`, `tool`, `skip`, `limit` |
+| GET | `/findings/` | List current user's findings; filters: `repository_id`, `scan_id`, `severity`, `tool`, `latest_only`, `skip`, `limit`; `sort`: `newest` (default) or `severity` |
+| GET | `/findings/summary` | Counts by severity and tool; filters: `repository_id`, `scan_id`, `tool`, `latest_only` |
 | GET | `/findings/scans/{scan_id}` | List findings for one owned scan; filters: `severity`, `tool`, `skip`, `limit` |
 | GET | `/findings/{finding_id}` | Get one finding detail |
 
-Severity values: `critical|high|medium|low|info`. Confidence values: `high|medium|low`. List responses use `{items,total,skip,limit}`.
+Severity values: `critical|high|medium|low|info`. Confidence values: `high|medium|low`. List responses use `{items,total,skip,limit}`. Scans and findings include `repository_name`; findings also include `repository_id`.
+
+`latest_only=true` keeps the findings of the latest completed scan per repository and tool. Without it, every repeated scan adds its findings again.
+
+## Dashboard
+
+`GET /dashboard/` (authenticated) returns `{repositories,scans,active_scans,findings}` for the current user. `findings` is a summary with `latest_only=true`.
 
 ## Error behavior
 

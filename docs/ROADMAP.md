@@ -86,15 +86,17 @@ This roadmap describes intended work, not a claim that these features already ex
 
 ## M7 — Frontend product workflows
 
-- [ ] Authentication/session UX and secure token handling
-- [ ] Live Dashboard statistics and activity
-- [ ] Scans list/detail/status/progress/cancel
-- [ ] Vulnerabilities list, filters, details, triage lifecycle
+- [x] Authentication/session UX and secure token handling
+- [x] Live Dashboard statistics and activity
+- [x] Scans list/detail/status/progress/cancel
+- [x] Vulnerabilities list, filters, details
+- [ ] Vulnerability triage lifecycle
 - [ ] Code Review AI explanations and remediation
 - [ ] Reports generation/download
 - [ ] Settings and provider/repository configuration
 - [ ] Loading, empty, error, and permission states
 - [ ] Responsive/accessibility review
+- [ ] Automated frontend tests
 
 ## M8 — Production readiness
 

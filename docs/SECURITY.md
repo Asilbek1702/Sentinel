@@ -24,7 +24,8 @@ Assume a repository may be intentionally malicious. Threat inputs include source
 - Scope every repository/scan/finding read, update, delete, and task operation to the authenticated owner.
 - Add tests for cross-user access on every new endpoint.
 - Never trust user-supplied `user_id` or repository ownership fields.
-- Review logout semantics and CSRF/token storage before production browser deployment.
+- The browser keeps the refresh token in an HttpOnly, `SameSite=Strict` cookie and the access token in memory. Never put tokens in `localStorage`.
+- Before production: set `DEBUG=false` (makes the cookie `Secure`), serve over HTTPS, and review that access tokens stay valid after logout until they expire.
 
 ### Source retrieval and staging
 
