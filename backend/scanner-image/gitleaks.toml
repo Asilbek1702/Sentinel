@@ -1,0 +1,5 @@
+# Passed explicitly so that Gitleaks never loads .gitleaks.toml from a repository.
+title = "SENTINEL"
+
+[extend]
+useDefault = true
