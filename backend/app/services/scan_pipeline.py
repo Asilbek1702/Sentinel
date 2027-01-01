@@ -5,8 +5,9 @@ cancellation and an expired run can never overwrite one another.
 """
 
 import logging
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -14,7 +15,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.finding import Finding
+from app.models.repository import Repository
 from app.models.scan import Scan
+from app.scanners.checkout import CheckoutError, checked_out_repository
 from app.scanners.contracts import (
     ScannerOutputError,
     ScannerParseResult,
@@ -39,10 +42,6 @@ TOOLS_BY_SCAN_TYPE: dict[str, tuple[ScannerTool, ...]] = {
     "secrets": ("gitleaks",),
 }
 
-SOURCE_UNAVAILABLE = (
-    "Repository source is not available: repository checkout is not "
-    "implemented yet. No analysis was performed."
-)
 SCAN_TYPE_UNSUPPORTED = (
     "This scan type is not supported yet. No analysis was performed."
 )
@@ -75,6 +74,7 @@ def finish_scan(
     *,
     error_message: str | None = None,
     warning_message: str | None = None,
+    commit_hash: str | None = None,
     results: list[ScannerParseResult] | None = None,
 ) -> bool:
     """Store findings and the final status in one transaction.
@@ -89,6 +89,8 @@ def finish_scan(
             error_message=error_message,
             warning_message=warning_message,
             finished_at=datetime.now(timezone.utc),
+            # Records what was analyzed when only a branch was requested.
+            commit_hash=commit_hash or Scan.commit_hash,
         )
     )
 
@@ -138,6 +140,7 @@ def _describe_gaps(
 ) -> list[str]:
     """Explain, using counts only, what the scan did not cover."""
     counts = [
+        (staged.skipped_submodules, "submodules skipped"),
         (staged.skipped_links, "links skipped"),
         (staged.skipped_special, "special files skipped"),
         (staged.skipped_large, "oversized files skipped"),
@@ -164,11 +167,33 @@ def _describe_gaps(
     return gaps
 
 
+def _open_source(
+    db: Session,
+    scan_id: int,
+    is_cancelled: Callable[[], bool],
+) -> AbstractContextManager[StagedSource]:
+    if settings.SCANNER_FIXTURE_DIR is not None:
+        return staged_source(settings.SCANNER_FIXTURE_DIR)
+
+    row = db.execute(
+        select(Repository.url, Scan.branch, Scan.commit_hash)
+        .join(Scan, Scan.repository_id == Repository.id)
+        .where(Scan.id == scan_id)
+    ).one_or_none()
+    db.rollback()
+
+    if row is None:
+        raise ScannerCancelledError("Scan no longer exists")
+
+    return checked_out_repository(
+        row.url, row.branch, row.commit_hash, is_cancelled
+    )
+
+
 def _scan_source(
     db: Session,
     scan_id: int,
     tools: tuple[ScannerTool, ...],
-    source: Path,
 ) -> bool:
     def is_cancelled() -> bool:
         return get_scan_status(db, scan_id) != "running"
@@ -176,7 +201,7 @@ def _scan_source(
     results: list[ScannerParseResult] = []
     failures: list[str] = []
 
-    with staged_source(source) as staged:
+    with _open_source(db, scan_id, is_cancelled) as staged:
         for tool in tools:
             if is_cancelled():
                 raise ScannerCancelledError("Scan is no longer running")
@@ -191,7 +216,9 @@ def _scan_source(
                 )
                 failures.append(f"{tool}: {error}")
 
-    warnings = [FIXTURE_WARNING]
+    warnings = []
+    if settings.SCANNER_FIXTURE_DIR is not None:
+        warnings.append(FIXTURE_WARNING)
     if gaps := _describe_gaps(staged, results):
         warnings.append(f"Incomplete scan ({'; '.join(gaps)}).")
 
@@ -203,7 +230,8 @@ def _scan_source(
         error_message=(
             f"Scanner failure ({'; '.join(failures)})." if failures else None
         ),
-        warning_message=" ".join(warnings),
+        warning_message=" ".join(warnings) or None,
+        commit_hash=staged.commit,
         results=results,
     )
 
@@ -214,18 +242,17 @@ def execute_scan(db: Session, scan_id: int) -> str:
     db.rollback()
 
     tools = TOOLS_BY_SCAN_TYPE.get(scan_type)
-    source = settings.SCANNER_FIXTURE_DIR
 
     try:
         if tools is None:
             finish_scan(db, scan_id, error_message=SCAN_TYPE_UNSUPPORTED)
-        elif source is None:
-            finish_scan(db, scan_id, error_message=SOURCE_UNAVAILABLE)
         else:
-            _scan_source(db, scan_id, tools, source)
+            _scan_source(db, scan_id, tools)
     except ScannerCancelledError:
         logger.info("Scan %s stopped: it is no longer running", scan_id)
-    except StagingError as error:
+    except (StagingError, CheckoutError, ScannerExecutionError) as error:
+        # Tool failures are handled per tool, so this is about the source.
+        # All of these messages are fixed strings.
         finish_scan(
             db,
             scan_id,

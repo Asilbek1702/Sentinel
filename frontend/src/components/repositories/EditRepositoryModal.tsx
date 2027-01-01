@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X, Save, Loader2 } from "lucide-react";
 
+import { getErrorMessage } from "../../lib/format";
 import {
   repositoryService,
   type Repository,
@@ -259,9 +260,7 @@ export default function EditRepositoryModal({
 
           {updateMutation.isError && (
             <p className="mt-4 text-sm text-red-400">
-              {updateMutation.error instanceof Error
-                ? updateMutation.error.message
-                : "Failed to update repository."}
+              {getErrorMessage(updateMutation.error)}
             </p>
           )}
 

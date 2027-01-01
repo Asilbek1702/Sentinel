@@ -28,18 +28,31 @@ These policies are implemented in `app/scanners/`. They are not persisted anywhe
 ## Scanner execution (M2)
 
 - **Image:** own Dockerfile in `backend/scanner-image/`, with the base image pinned by digest and all tools by SHA-256. Built locally under a versioned tag and run with `--pull=never`.
-- **Source:** only local directories selected by trusted code. Remote checkout belongs to M5.
 - **The repository cannot influence the scan:** `.bandit`, `.gitleaks.toml`, `.gitleaksignore`, `# nosec`, and `gitleaks:allow` are ignored. Legitimate suppressions therefore show up as findings until triage exists.
 - **Secrets stay in the container:** Gitleaks runs with `--redact=100`, tool diagnostics are discarded, and Docker logging is disabled.
 - **Docker CLI** is called with an argument list, so no new Python dependency is needed.
 
 ## Scan pipeline (M3)
 
-- **Test directory instead of repositories:** `SCANNER_FIXTURE_DIR`, off by default, set only by the server operator, and disclosed in every scan result.
+- **Test directory:** `SCANNER_FIXTURE_DIR` replaces the repository for development. Off by default, set only by the server operator, and disclosed in every scan result.
 - **A failed tool fails the scan**, but findings of the other tools are kept.
 - **Cancellation by polling:** the worker checks the scan status about every 2 seconds and removes the container. Celery's `revoke(terminate=True)` does not work with the `solo` pool used on Windows.
 - **Interrupted scans are failed, not retried,** because restarting automatically could repeat a crash endlessly.
 - **Outbox deferred:** if queueing fails, the API marks the scan failed. The remaining gap (the API process dying between commit and enqueue) leaves a `queued` scan that the user can cancel. Revisit before production.
+
+## Repository checkout (M5)
+
+- **Public GitHub first, without credentials.** Only `https://github.com` is accepted, so a URL cannot point to internal services.
+- **Git in a separate container** instead of GitHub's archive download: archives honour the repository's own `export-ignore`, which would let it hide files from the scan.
+- **One commit, no history.** Secrets that exist only in older commits are not found.
+- **Private repositories:** GitHub App recommended over OAuth (read-only, selected repositories, short-lived tokens). Needs the owner to register the app.
+
+## Browser session (M7)
+
+- **Refresh token in an HttpOnly cookie, access token in memory.** Scripts on the page cannot read the long-lived token. `/auth/login` stays unchanged for API clients.
+- **Same origin for frontend and API** through a proxy, so the cookie can be `SameSite=Strict`, which prevents CSRF.
+- **Current findings** come from the latest completed scan per repository and tool, whatever its branch.
+- **Polling instead of WebSockets** for scan progress, because scans take seconds to minutes.
 
 ## Decisions still required
 

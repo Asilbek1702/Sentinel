@@ -9,6 +9,7 @@ import {
   Loader2,
 } from "lucide-react";
 
+import { getErrorMessage } from "../../lib/format";
 import {
   repositoryService,
   type RepositoryCreate,
@@ -292,9 +293,7 @@ export default function ConnectRepositoryModal({
 
           {createMutation.isError && (
             <p className="mt-4 text-sm text-red-400">
-              {createMutation.error instanceof Error
-                ? createMutation.error.message
-                : "Failed to create repository."}
+              {getErrorMessage(createMutation.error)}
             </p>
           )}
 

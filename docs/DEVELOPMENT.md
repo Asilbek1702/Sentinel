@@ -78,9 +78,17 @@ cd backend
 celery -A app.workers.celery_app:celery_app worker --loglevel=info --pool=solo
 ```
 
-The `solo` pool is used for the known Windows development setup. The worker needs Docker and the scanner image (see "Tests" below for the build command).
+The `solo` pool is used for the known Windows development setup. The worker needs Docker, internet access, and two local images. Build them from `backend/`, and again after any change in their directories:
 
-Repository checkout does not exist yet, so scans analyze a local test directory. Set an absolute path in the root `.env` and restart the worker; without it every scan fails with an explanation:
+```powershell
+docker build --platform linux/amd64 -t sentinel-scanner:bandit-1.9.4-gitleaks-8.30.1 scanner-image
+```
+
+```powershell
+docker build --platform linux/amd64 -t sentinel-checkout:1 checkout-image
+```
+
+Scans download the public GitHub repository. To scan a local directory instead, for example without internet access, set an absolute path in the root `.env` and restart the worker:
 
 ```env
 SCANNER_FIXTURE_DIR=C:/path/to/test-project
@@ -103,11 +111,7 @@ npm run lint
 npm run build
 ```
 
-Optional frontend API URL:
-
-```env
-VITE_API_URL=http://127.0.0.1:8000/api/v1
-```
+Vite forwards `/api` to `http://127.0.0.1:8000`. Set the environment variable `API_PROXY_TARGET` to use another address. `VITE_API_URL` is no longer used and can be removed from `frontend/.env.local`.
 
 ## Tests
 
@@ -138,11 +142,7 @@ Scanner unit tests need neither PostgreSQL nor Docker (settings still require th
 python -m pytest tests/scanners -v
 ```
 
-Docker isolation tests run real containers and are skipped by default. Build the image once, and again after any change in `backend/scanner-image/`:
-
-```powershell
-docker build --platform linux/amd64 -t sentinel-scanner:bandit-1.9.4-gitleaks-8.30.1 scanner-image
-```
+Docker tests run real containers and are skipped by default. Build both images first (see "Celery worker"). Set `SENTINEL_NETWORK_TESTS` to `1` as well to include the tests that contact GitHub.
 
 ```powershell
 $env:SENTINEL_DOCKER_TESTS = "1"; python -m pytest tests/docker -v; Remove-Item Env:SENTINEL_DOCKER_TESTS
@@ -152,7 +152,7 @@ Creating symbolic links on Windows requires Developer Mode or administrator righ
 
 Do not run two pytest processes that use the database at the same time: they share `sentinel_test_db`, and each drops its tables at the end.
 
-Last verified baseline (2027-01-01): 194 passed and 3 platform-dependent tests skipped, plus 15 Docker tests passed separately. Re-run locally; never rely only on this historical report.
+Last verified baseline (2027-01-01): 288 passed and 3 platform-dependent tests skipped, plus 19 Docker tests passed separately. Re-run locally; never rely only on this historical report.
 
 A Starlette deprecation warning about using `httpx` with `starlette.testclient` has been observed. It did not fail tests. Do not change framework dependency versions without checking compatibility and rerunning the complete suite.
 

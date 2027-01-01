@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
     # Development only: every scan analyzes this trusted local directory
-    # instead of the repository, which cannot be checked out yet.
+    # instead of the repository itself.
     SCANNER_FIXTURE_DIR: Path | None = None
 
     @field_validator("SCANNER_FIXTURE_DIR", mode="before")

@@ -7,37 +7,23 @@ import {
   Lock,
   Globe,
   Pencil,
+  ScanSearch,
   Trash2,
 } from "lucide-react";
 
+import { formatRelativeTime } from "../../lib/format";
 import type { Repository } from "../../services/repositoryService";
 
 interface RepositoryCardProps {
   repository: Repository;
+  onScan: (repository: Repository) => void;
   onEdit: (repository: Repository) => void;
   onDelete: (repository: Repository) => void;
 }
 
-function formatRelativeTime(dateString: string): string {
-  const date = new Date(dateString);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Unknown";
-  }
-
-  const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
-
-  if (seconds < 60) return "just now";
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} minutes ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} hours ago`;
-  if (seconds < 604800) return `${Math.floor(seconds / 86400)} days ago`;
-  if (seconds < 2592000) return `${Math.floor(seconds / 604800)} weeks ago`;
-
-  return date.toLocaleDateString();
-}
-
 export default function RepositoryCard({
   repository,
+  onScan,
   onEdit,
   onDelete,
 }: RepositoryCardProps) {
@@ -152,18 +138,30 @@ export default function RepositoryCard({
           Updated {formatRelativeTime(repository.updated_at)}
         </div>
 
-        {repository.url && (
-          <a
-            href={repository.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Open ${repository.full_name} on GitHub`}
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => onScan(repository)}
+            aria-label={`Scan ${repository.full_name}`}
             className="flex items-center gap-1.5 text-xs font-medium text-[#65C99A] transition hover:text-[#8BE0B6]"
           >
-            GitHub
-            <ExternalLink size={13} />
-          </a>
-        )}
+            <ScanSearch size={13} />
+            Scan
+          </button>
+
+          {repository.url && (
+            <a
+              href={repository.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open ${repository.full_name} on GitHub`}
+              className="flex items-center gap-1.5 text-xs font-medium text-[#65C99A] transition hover:text-[#8BE0B6]"
+            >
+              GitHub
+              <ExternalLink size={13} />
+            </a>
+          )}
+        </div>
       </div>
     </article>
   );

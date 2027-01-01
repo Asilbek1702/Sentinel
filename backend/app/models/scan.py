@@ -51,6 +51,10 @@ class Scan(Base):
         back_populates="scans",
     )
 
+    @property
+    def repository_name(self) -> str:
+        return self.repository.full_name
+
     findings = relationship(
         "Finding",
         back_populates="scan",

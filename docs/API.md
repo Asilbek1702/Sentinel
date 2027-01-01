@@ -23,6 +23,11 @@ Protected endpoints use `Authorization: Bearer <access_token>`. Missing/invalid 
 | POST | `/auth/refresh` | No | Rotate refresh token and issue a new token pair |
 | GET | `/auth/me` | Yes | Return current active user |
 | POST | `/auth/logout` | No bearer requirement in current route | Revoke supplied refresh token |
+| POST | `/auth/session` | No | Browser login; returns an access token and sets the refresh cookie |
+| POST | `/auth/session/refresh` | Cookie | Rotate the refresh cookie and return a new access token |
+| DELETE | `/auth/session` | Cookie | Revoke the refresh token and delete the cookie (204) |
+
+`/auth/session` is for the web frontend. The refresh token never appears in its responses, only in the `HttpOnly` cookie `sentinel_refresh` (`Secure` when `DEBUG` is false).
 
 Request examples:
 
@@ -58,7 +63,7 @@ All repository endpoints require authentication and are scoped to the current us
 
 Create payload fields: `name`, `full_name`, optional `description`, `language`, `language_color`, `default_branch`, `visibility`, `status`, `stars`, `url`. `visibility` is `private|public`; `status` is `connected|disconnected`.
 
-This is currently metadata CRUD. The API does not yet perform GitHub OAuth, remote repository validation, or source checkout.
+This is metadata CRUD: the API does not check that the repository exists. Scans use `url`, `default_branch`, and nothing else from it.
 
 ## Scans
 
@@ -75,7 +80,7 @@ All scan endpoints require authentication and operate only on repositories owned
 
 The response contains two nullable texts: `error_message` (why the scan failed) and `warning_message` (what a finished scan did not cover). A `completed` scan with a `warning_message` must not be presented as clean without showing it. A `failed` scan may still have findings from the tools that succeeded.
 
-Important: repository content is not scanned yet. Scans analyze the server's `SCANNER_FIXTURE_DIR` and say so in `warning_message`; if it is not set, they fail. `dependencies` scans always fail as unsupported.
+A scan downloads the repository from its `url`, which must be a public `https://github.com/owner/name` address. If `commit_hash` is given it must be the full 40 characters to be scanned, and it takes precedence over `branch`. Afterwards `commit_hash` contains the analyzed commit. `dependencies` scans always fail as unsupported.
 
 Cancelling a running scan stops its scanner within a few seconds and discards its findings. Cancelling a finished scan returns `404`.
 
@@ -85,11 +90,18 @@ All findings endpoints require authentication. Ownership is resolved through fin
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/findings/` | List current user's findings; filters: `repository_id`, `scan_id`, `severity`, `tool`, `skip`, `limit` |
+| GET | `/findings/` | List current user's findings; filters: `repository_id`, `scan_id`, `severity`, `tool`, `latest_only`, `skip`, `limit`; `sort`: `newest` (default) or `severity` |
+| GET | `/findings/summary` | Counts by severity and tool; filters: `repository_id`, `scan_id`, `tool`, `latest_only` |
 | GET | `/findings/scans/{scan_id}` | List findings for one owned scan; filters: `severity`, `tool`, `skip`, `limit` |
 | GET | `/findings/{finding_id}` | Get one finding detail |
 
-Severity values: `critical|high|medium|low|info`. Confidence values: `high|medium|low`. List responses use `{items,total,skip,limit}`.
+Severity values: `critical|high|medium|low|info`. Confidence values: `high|medium|low`. List responses use `{items,total,skip,limit}`. Scans and findings include `repository_name`; findings also include `repository_id`.
+
+`latest_only=true` keeps the findings of the latest completed scan per repository and tool. Without it, every repeated scan adds its findings again.
+
+## Dashboard
+
+`GET /dashboard/` (authenticated) returns `{repositories,scans,active_scans,findings}` for the current user. `findings` is a summary with `latest_only=true`.
 
 ## Error behavior
 

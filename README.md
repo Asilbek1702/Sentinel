@@ -2,7 +2,7 @@
 
 SENTINEL is an AI-assisted code review and security scanning platform. Its intended workflow is to connect a source repository, run isolated security scanners, normalize findings, explain risks, and present actionable reports.
 
-> Current status: the backend foundations (authentication, repository metadata CRUD, scan records/queue lifecycle, findings read APIs, and an isolated Bandit/Gitleaks scan pipeline) are implemented. Scans currently analyze a configured local test directory; checking out real repositories and AI analysis are not yet implemented. See [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md).
+> Current status: the backend foundations (authentication, repository metadata CRUD, scan records/queue lifecycle, findings read APIs, and an isolated Bandit/Gitleaks scan pipeline) are implemented. Scans work for public GitHub repositories. The web interface covers sign-in, repositories, scans, findings, and a live Dashboard. Private repositories, AI analysis, and reports are not yet implemented. See [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md).
 
 ## Stack
 

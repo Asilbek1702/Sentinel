@@ -8,6 +8,8 @@ from app.db.session import check_database_connection
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.auth import router as auth_router
 from app.api.v1 import scans
+from app.api.v1.dashboard import router as dashboard_router
+from app.api.v1.session import router as session_router
 from app.api.v1.findings import router as findings_router
 
 app = FastAPI(
@@ -44,6 +46,16 @@ app.include_router(
 
 app.include_router(
     findings_router,
+    prefix="/api/v1",
+)
+
+app.include_router(
+    session_router,
+    prefix="/api/v1",
+)
+
+app.include_router(
+    dashboard_router,
     prefix="/api/v1",
 )
 

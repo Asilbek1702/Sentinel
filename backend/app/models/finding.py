@@ -51,6 +51,14 @@ class Finding(Base):
         back_populates="findings",
     )
 
+    @property
+    def repository_id(self) -> int:
+        return self.scan.repository_id
+
+    @property
+    def repository_name(self) -> str:
+        return self.scan.repository_name
+
     tool = Column(
         String(50),
         nullable=False,
