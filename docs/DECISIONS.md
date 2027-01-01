@@ -15,16 +15,41 @@ This file records decisions already visible in the code or explicitly establishe
 9. **Secret handling:** raw detected secret values must never be persisted or sent to AI. Redact before logs, DB, API, task result, or AI request.
 10. **Frontend:** React + TypeScript + Vite, TanStack Query, Axios, React Router, Tailwind CSS v4.
 
+## Scanner parsing policy (M1, pending owner confirmation)
+
+These policies are implemented in `app/scanners/`. They are not persisted anywhere yet, so they can still be changed freely.
+
+- **Bandit severity:** `HIGH/MEDIUM/LOW` map to `high/medium/low`, `UNDEFINED` to `info`. Bandit never produces `critical`. Confidence maps the same way, with `UNDEFINED` becoming `low`.
+- **Gitleaks severity:** the tool reports none. Default is `high` severity and `high` confidence; private keys and AWS, GitHub, GitLab, and Stripe credentials are `critical`; `generic-api-key` is `medium` with `low` confidence.
+- **Fingerprint v1:** SHA-256 over version, tool, rule, path, line, column, and commit. It identifies a finding within one scan and changes when lines move. It contains neither code nor secret data, since a hash of a weak secret can be brute-forced.
+- **Snippets:** Gitleaks findings and Bandit password rules (B105-B107) always store `[REDACTED]`. Other Bandit findings store only the reported line, with string literals masked and comments removed.
+- **Invalid records:** dropped and counted; they do not fail the whole report.
+
+## Scanner execution (M2)
+
+- **Image:** own Dockerfile in `backend/scanner-image/`, with the base image pinned by digest and all tools by SHA-256. Built locally under a versioned tag and run with `--pull=never`.
+- **Source:** only local directories selected by trusted code. Remote checkout belongs to M5.
+- **The repository cannot influence the scan:** `.bandit`, `.gitleaks.toml`, `.gitleaksignore`, `# nosec`, and `gitleaks:allow` are ignored. Legitimate suppressions therefore show up as findings until triage exists.
+- **Secrets stay in the container:** Gitleaks runs with `--redact=100`, tool diagnostics are discarded, and Docker logging is disabled.
+- **Docker CLI** is called with an argument list, so no new Python dependency is needed.
+
+## Scan pipeline (M3)
+
+- **Test directory instead of repositories:** `SCANNER_FIXTURE_DIR`, off by default, set only by the server operator, and disclosed in every scan result.
+- **A failed tool fails the scan**, but findings of the other tools are kept.
+- **Cancellation by polling:** the worker checks the scan status about every 2 seconds and removes the container. Celery's `revoke(terminate=True)` does not work with the `solo` pool used on Windows.
+- **Interrupted scans are failed, not retried,** because restarting automatically could repeat a crash endlessly.
+- **Outbox deferred:** if queueing fails, the API marks the scan failed. The remaining gap (the API process dying between commit and enqueue) leaves a `queued` scan that the user can cancel. Revisit before production.
+
 ## Decisions still required
 
 - GitHub integration model: GitHub App vs OAuth app and exact least-privilege scopes.
-- Repository source staging architecture and credential isolation.
-- Scanner image build/release/pinning strategy.
-- Exact Bandit/Gitleaks severity and confidence mapping policy.
-- Fingerprint stability policy across scanner versions and line movement.
+- Remote repository checkout and credential isolation.
+- Registry and release process for the scanner image.
+- Tracking the same finding across scans when lines move (fingerprint v1 does not).
 - Whether to introduce Finding status/triage history and workspace-level ownership.
 - AI provider selection, data retention, and user consent/privacy controls.
-- Transactional outbox and robust cancellation strategy for Celery.
+- Transactional outbox before production.
 - Production secret manager, deployment target, and observability stack.
 
 Claude Code must not silently decide these items if the choice materially changes security, data model, cost, or external permissions. Present a concise decision proposal first.

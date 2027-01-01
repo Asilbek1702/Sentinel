@@ -96,6 +96,12 @@ class Scan(Base):
         nullable=True,
     )
 
+    # What a finished scan did not cover; null when nothing was left out.
+    warning_message = Column(
+        Text,
+        nullable=True,
+    )
+
     created_at = Column(
         DateTime(timezone=True),
         server_default=func.now(),

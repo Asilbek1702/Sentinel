@@ -15,6 +15,8 @@ database_url = URL.create(
 engine = create_engine(
     database_url,
     pool_pre_ping=True,
+    # Keeps row values out of logged and stored database errors.
+    hide_parameters=True,
 )
 
 SessionLocal = sessionmaker(

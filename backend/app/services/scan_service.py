@@ -1,7 +1,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.models.repository import Repository
@@ -121,13 +121,18 @@ def cancel_scan(
     if scan is None:
         return None
 
-    if scan.status not in ("queued", "running"):
+    # Conditional, so a scan that has just finished is not overwritten. The
+    # worker notices the new status and stops the scanner container.
+    result = db.execute(
+        update(Scan)
+        .where(Scan.id == scan.id, Scan.status.in_(("queued", "running")))
+        .values(status="cancelled", finished_at=datetime.now(timezone.utc))
+    )
+    db.commit()
+
+    if result.rowcount != 1:
         return None
 
-    scan.status = "cancelled"
-    scan.finished_at = datetime.now(timezone.utc)
-
-    db.commit()
     db.refresh(scan)
 
     return scan

@@ -13,44 +13,44 @@ This roadmap describes intended work, not a claim that these features already ex
 - [x] Finding model, schemas, owner-scoped read APIs
 - [x] Backend tests (owner reported full suite passing)
 
-## M1 — Scanner contracts and parsers
+## M1 — Scanner contracts and parsers (implemented)
 
-- [ ] Define internal normalized finding DTO and scanner result contract
-- [ ] Add Bandit JSON parser with synthetic fixtures
-- [ ] Add Gitleaks JSON parser with synthetic fixtures
-- [ ] Map severity/confidence consistently
-- [ ] Generate deterministic SHA-256 fingerprints
-- [ ] Normalize repository-relative paths and line numbers
-- [ ] Redact secrets and bound all untrusted output
-- [ ] Unit tests for malformed JSON, empty output, large output, invalid paths, duplicates, and redaction
+- [x] Define internal normalized finding DTO and scanner result contract
+- [x] Add Bandit JSON parser with synthetic fixtures
+- [x] Add Gitleaks JSON parser with synthetic fixtures
+- [x] Map severity/confidence consistently
+- [x] Generate deterministic SHA-256 fingerprints
+- [x] Normalize repository-relative paths and line numbers
+- [x] Redact secrets and bound all untrusted output
+- [x] Unit tests for malformed JSON, empty output, large output, invalid paths, duplicates, and redaction
 
 **Exit criteria:** parsers and normalizer work without Docker or network; all tests pass; no raw secret survives into normalized DTOs.
 
-## M2 — Secure source staging and Docker sandbox
+## M2 — Secure source staging and Docker sandbox (implemented for local directories)
 
-- [ ] Define trusted source-staging interface
-- [ ] Restrict Git checkout behavior (no submodules/hooks/scripts)
-- [ ] Enforce repository/file/history size limits
-- [ ] Handle symlinks and path traversal safely
-- [ ] Build/pin trusted scanner image(s)
-- [ ] Implement disposable container runner with network disabled and resource limits
-- [ ] Mount source read-only; do not mount credentials or Docker socket
-- [ ] Capture bounded output and guarantee cleanup
-- [ ] Add Docker integration/security tests
+- [x] Define trusted source-staging interface
+- [ ] Restrict Git checkout behavior (no submodules/hooks/scripts): moved to M5, nothing is cloned yet; `.git` is never staged
+- [x] Enforce repository/file size limits (history limits: M5)
+- [x] Handle symlinks and path traversal safely
+- [x] Build/pin trusted scanner image(s)
+- [x] Implement disposable container runner with network disabled and resource limits
+- [x] Mount source read-only; do not mount credentials or Docker socket
+- [x] Capture bounded output and guarantee cleanup
+- [x] Add Docker integration/security tests
 
 **Exit criteria:** controlled synthetic repository can be scanned in disposable container; malicious test inputs cannot execute code, access network, escape mount, or exhaust unbounded resources.
 
-## M3 — Celery scanner pipeline
+## M3 — Celery scanner pipeline (implemented for a trusted test directory)
 
-- [ ] Replace placeholder `process_scan` with orchestrated scanner workflow
-- [ ] Run Bandit and Gitleaks based on scan type
-- [ ] Normalize/redact results before persistence
-- [ ] Persist findings idempotently using `(scan_id, fingerprint)`
-- [ ] Handle no findings as successful scan
-- [ ] Record tool failures separately from application failures
-- [ ] Make retries and duplicate task delivery safe
-- [ ] Implement real cancellation/timeout behavior
-- [ ] Review enqueue transaction and consider transactional outbox
+- [x] Replace placeholder `process_scan` with orchestrated scanner workflow
+- [x] Run Bandit and Gitleaks based on scan type
+- [x] Normalize/redact results before persistence
+- [x] Persist findings idempotently using `(scan_id, fingerprint)`
+- [x] Handle no findings as successful scan
+- [x] Record tool failures separately from application failures
+- [x] Make retries and duplicate task delivery safe
+- [x] Implement real cancellation/timeout behavior
+- [x] Review enqueue transaction and consider transactional outbox (reviewed: outbox deferred, see `DECISIONS.md`)
 
 **Exit criteria:** API-created scan completes against a controlled fixture repository and findings are visible through the existing API; failed tools produce safe, actionable scan status.
 

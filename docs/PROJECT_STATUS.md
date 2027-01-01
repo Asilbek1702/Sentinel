@@ -1,6 +1,6 @@
 # Project status
 
-Last documentation baseline: 2026-12-30. This document describes the supplied `Sentinel-main-updated.zip` snapshot and the test results reported by the project owner after that snapshot was prepared.
+Last documentation baseline: 2027-01-01. This document describes the repository after milestones M1 (scanner contracts and parsers), M2 (source staging and sandbox), and M3 (Celery pipeline).
 
 ## Implemented
 
@@ -9,12 +9,34 @@ Last documentation baseline: 2026-12-30. This document describes the supplied `S
 - FastAPI application and health endpoints: `/`, `/health`, `/health/db`, `/health/redis`.
 - Settings loaded from the repository-root `.env` via `pydantic-settings`.
 - SQLAlchemy database engine/session using PostgreSQL + psycopg.
-- Alembic migration chain; supplied snapshot head is `1ad18b3efb9d`.
+- Alembic migration chain; head is `7c2e9a41d6b3`.
 - User registration/login, Argon2 password hashing, JWT access tokens, hashed refresh-token storage, refresh rotation, revocation, and current-user dependency.
 - Repository metadata CRUD, filtering, and per-user ownership scoping.
 - Scan record creation/list/detail/cancel API and Celery enqueue integration.
 - Celery app configured with Redis broker/backend, JSON serialization, UTC, late acknowledgements, prefetch multiplier 1, and task time limits.
 - Finding model, Pydantic schemas, service layer, and authenticated list/detail APIs with owner scoping, filters, and pagination.
+
+### Scanner contracts and parsers (M1)
+
+- `app/scanners/` contains the normalized finding contract, secret redaction, path/line normalization, fingerprints, and pure parsers for Bandit and Gitleaks v8 JSON reports.
+- Invalid records, duplicates, files the tool could not analyze, and truncation are counted in `ScannerParseResult`. `is_partial` means an empty result must not be presented as "clean".
+- Parsers are tested with synthetic fixtures and, through the Docker tests, with real Bandit 1.9.4 and Gitleaks 8.30.1 output.
+
+### Source staging and sandbox (M2)
+
+- `app/scanners/staging.py` makes a bounded temporary copy of a local directory. Links, junctions, special files, and oversized files are skipped and counted; `.git` is never copied; total limits fail the staging.
+- `app/scanners/sandbox.py` runs a fixed command in a disposable, network-less, read-only, unprivileged container with resource, output, and time limits.
+- `app/scanners/engine.py` runs one scanner on a staged tree and returns its `ScannerParseResult`.
+- `backend/scanner-image/` holds the image definition, pinned by digest and hashes (linux/amd64). It is built locally.
+
+### Scan pipeline (M3)
+
+- `sentinel.process_scan` claims a queued scan, stages the source, runs the tools for the scan type, and stores findings and the final status in one transaction (`app/services/scan_pipeline.py`).
+- **Repositories themselves are still not scanned.** Scans analyze the trusted local directory from `SCANNER_FIXTURE_DIR`, and every such scan says so in `warning_message`. The setting is off by default, in which case scans fail with "Repository source is not available".
+- If a tool fails, the scan is `failed` and names the tool; findings of the other tools are kept. Skipped or unparsable files are reported in `warning_message`.
+- Cancelling a running scan stops its container within a few seconds and stores no findings.
+- Scans still `running` after 30 minutes are failed as interrupted, and their leftover staging directories are deleted. This runs when a worker starts and about 31 minutes after each scan.
+- Verified end to end on 2027-01-01 with a real API process, Celery worker, and containers against temporary databases, including cancellation and a 700-file tree. Recovery after killing a worker is covered by unit tests only.
 
 ### Frontend
 
@@ -26,21 +48,18 @@ Last documentation baseline: 2026-12-30. This document describes the supplied `S
 
 ### Tests
 
-The owner reported that after correcting the unauthenticated findings test to expect HTTP `401` (the actual behavior of the HTTP bearer authentication dependency), the full backend test suite passed. The expected current suite count from the supplied snapshot is 32 tests: 9 auth + 7 repository + 7 scan + 9 findings. Claude must rerun tests locally before relying on this baseline.
+Verified locally on 2027-01-01 (Python 3.11, PostgreSQL 17): 194 passed = 9 auth + 7 repository + 7 scan + 9 findings + 1 scanner persistence + 28 scan pipeline + 133 scanner unit tests. 3 staging tests were skipped on Windows (symbolic links and FIFOs); the same cases were checked once manually in a Linux container. The 15 Docker tests run separately and passed. The unauthenticated findings test still expected `403` in the repository although it had been reported as corrected; it now expects the actual `401`. Rerun tests locally before relying on this baseline.
 
 ## Implemented but intentionally incomplete
 
 - `POST /api/v1/scans/repositories/{repository_id}` creates a scan row and enqueues `sentinel.process_scan`.
-- The current `process_scan` Celery task transitions the scan to `running`, then to `failed` with a message that scanner pipeline is not configured. It performs no repository analysis.
-- Scan cancellation updates the database status. Actual Celery task revocation/termination and race-safe cancellation are not yet implemented.
+- `process_scan` can only analyze the configured test directory until repository checkout exists (M5). The `dependencies` scan type always fails as unsupported (M4).
 - Repository records are metadata entered through the application/API. There is no completed GitHub OAuth or repository clone/sync implementation.
-- Findings APIs can read persisted findings, but no scanner currently creates real findings.
 
 ## Not implemented
 
 - GitHub OAuth, GitHub App installation, API synchronization, secure source checkout/staging.
-- Scanner engine and adapters for Bandit, Gitleaks, Semgrep, or Trivy.
-- Docker sandbox/orchestration for untrusted repository analysis.
+- Scanning of actual repository content, and support for Semgrep or Trivy.
 - AI provider abstraction, prompt design, code-context minimization, AI explanations, suggested patches.
 - Frontend authentication/session handling.
 - Functional Scans, Vulnerabilities, Code Review, Reports, and Settings pages.
@@ -51,14 +70,24 @@ The owner reported that after correcting the unauthenticated findings test to ex
 ## Current known technical risks / debt
 
 1. The Celery worker currently runs as a normal worker process and scanner execution must not be added directly to the host process.
-2. Scan cancellation does not revoke a running Celery task.
+2. Resolved in M3: cancellation stops the running scanner.
 3. Scan creation commits the database record before queueing. If enqueue fails, the route marks the scan failed; this flow should be reviewed for transaction/race correctness.
-4. No outbox pattern exists for reliable DB-to-broker delivery.
+4. No outbox pattern exists for reliable DB-to-broker delivery. A scan whose queue message is lost stays `queued` until the user cancels it.
 5. `Scan.commit_hash` validation currently accepts 7–40 hexadecimal characters (SHA-1-style upper bound); SHA-256 Git object IDs are not supported by the schema yet.
 6. Test fixtures create/drop tables with `Base.metadata.create_all/drop_all` against `sentinel_test_db`; they do not validate Alembic migration application.
 7. The project requirements are pinned but include a Starlette/httpx TestClient deprecation warning. It is non-blocking; do not blindly upgrade framework dependencies without compatibility tests.
 8. The current frontend API client does not show an authentication-token injection/session flow in the supplied snapshot. Repository requests may require further auth wiring.
 
+9. Resolved in M3: status changes are conditional and cannot overwrite a cancellation.
+10. Resolved in M3: interrupted scans are failed after 30 minutes. They are not restarted automatically.
+11. `docker-compose.yml` publishes Redis on all interfaces (`6379:6379`) without a password, contrary to `SECURITY.md`. PostgreSQL is bound to `127.0.0.1`.
+12. Redaction cannot recognise every secret. Bandit snippets are therefore limited to the reported line with string literals masked and comments removed.
+13. `backend/migration_check.sql` is a generated UTF-16 artifact that no code uses.
+14. The worker needs access to the Docker daemon, which is equivalent to root on that host. Use a dedicated scanner host in production. A worker that itself runs in a container would need staging paths valid on the Docker host.
+15. The image tag is local and mutable. Production should reference a registry image by digest.
+16. If a worker is killed, its container ends by itself after the timeout, but the `sentinel-scan-*` directory in the system temp folder remains for 30 minutes or more until the cleanup task removes it.
+17. Git history is not scanned for secrets, because only the staged files are available to Gitleaks.
+
 ## Immediate next milestone
 
-Implement scanner contracts and pure Bandit/Gitleaks parsers first, with synthetic fixtures and redaction tests. Then design the sandbox execution boundary. Do not integrate actual scanning into Celery until the isolation boundary has been reviewed and tested.
+Choose between M5 (GitHub integration and secure checkout, which makes scans of real repositories possible) and M4 (additional scanners). M5 first needs the GitHub App versus OAuth decision listed in `DECISIONS.md`. Bind Redis to `127.0.0.1` (risk 11) before any shared use.

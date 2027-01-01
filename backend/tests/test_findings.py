@@ -192,7 +192,7 @@ def test_user_cannot_read_another_users_findings(client, db_session):
 
 def test_findings_requires_authentication(client):
     response = client.get("/api/v1/findings/scans/1")
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 def test_invalid_severity_is_rejected(client, db_session):

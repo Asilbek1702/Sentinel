@@ -73,7 +73,11 @@ All scan endpoints require authentication and operate only on repositories owned
 
 `scan_type`: `full|sast|secrets|dependencies`; defaults to `full`. `branch` is optional in request; `commit_hash` accepts 7–40 hexadecimal characters.
 
-Important: current worker does not scan source code. It transitions the scan to `running` and then `failed` with `Scanner pipeline is not configured yet...`. Cancellation currently changes DB state but does not guarantee Celery task termination.
+The response contains two nullable texts: `error_message` (why the scan failed) and `warning_message` (what a finished scan did not cover). A `completed` scan with a `warning_message` must not be presented as clean without showing it. A `failed` scan may still have findings from the tools that succeeded.
+
+Important: repository content is not scanned yet. Scans analyze the server's `SCANNER_FIXTURE_DIR` and say so in `warning_message`; if it is not set, they fail. `dependencies` scans always fail as unsupported.
+
+Cancelling a running scan stops its scanner within a few seconds and discards its findings. Cancelling a finished scan returns `404`.
 
 ## Findings
 
