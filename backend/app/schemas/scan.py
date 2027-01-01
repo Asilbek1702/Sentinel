@@ -43,6 +43,7 @@ class ScanResponse(BaseModel):
 
     id: int
     repository_id: int
+    repository_name: str
     celery_task_id: str | None
 
     status: ScanStatus

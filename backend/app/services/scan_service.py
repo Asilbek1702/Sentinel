@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager
 
 from app.models.repository import Repository
 from app.models.scan import Scan
@@ -89,6 +89,7 @@ def get_scans(
     statement = (
         select(Scan)
         .join(Repository)
+        .options(contains_eager(Scan.repository))
         .where(*conditions)
         .order_by(Scan.created_at.desc(), Scan.id.desc())
         .offset(skip)

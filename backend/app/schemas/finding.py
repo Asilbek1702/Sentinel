@@ -24,6 +24,8 @@ class FindingResponse(BaseModel):
 
     id: int
     scan_id: int
+    repository_id: int
+    repository_name: str
 
     tool: str
     rule_id: str
@@ -42,6 +44,12 @@ class FindingResponse(BaseModel):
 
     fingerprint: str
     created_at: datetime
+
+
+class FindingSummary(BaseModel):
+    total: int
+    by_severity: dict[FindingSeverity, int]
+    by_tool: dict[str, int]
 
 
 class FindingListResponse(BaseModel):
