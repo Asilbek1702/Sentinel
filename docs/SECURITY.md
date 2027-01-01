@@ -26,7 +26,7 @@ Assume a repository may be intentionally malicious. Threat inputs include source
 - Never trust user-supplied `user_id` or repository ownership fields.
 - Review logout semantics and CSRF/token storage before production browser deployment.
 
-### Source retrieval and staging (future)
+### Source retrieval and staging
 
 - Use least-privilege Git provider permissions.
 - Do not use user-controlled clone URLs without strict validation; defend against SSRF, local-file protocols, redirects to private networks, and credential leakage.

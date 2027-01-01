@@ -58,7 +58,7 @@ All repository endpoints require authentication and are scoped to the current us
 
 Create payload fields: `name`, `full_name`, optional `description`, `language`, `language_color`, `default_branch`, `visibility`, `status`, `stars`, `url`. `visibility` is `private|public`; `status` is `connected|disconnected`.
 
-This is currently metadata CRUD. The API does not yet perform GitHub OAuth, remote repository validation, or source checkout.
+This is metadata CRUD: the API does not check that the repository exists. Scans use `url`, `default_branch`, and nothing else from it.
 
 ## Scans
 
@@ -75,7 +75,7 @@ All scan endpoints require authentication and operate only on repositories owned
 
 The response contains two nullable texts: `error_message` (why the scan failed) and `warning_message` (what a finished scan did not cover). A `completed` scan with a `warning_message` must not be presented as clean without showing it. A `failed` scan may still have findings from the tools that succeeded.
 
-Important: repository content is not scanned yet. Scans analyze the server's `SCANNER_FIXTURE_DIR` and say so in `warning_message`; if it is not set, they fail. `dependencies` scans always fail as unsupported.
+A scan downloads the repository from its `url`, which must be a public `https://github.com/owner/name` address. If `commit_hash` is given it must be the full 40 characters to be scanned, and it takes precedence over `branch`. Afterwards `commit_hash` contains the analyzed commit. `dependencies` scans always fail as unsupported.
 
 Cancelling a running scan stops its scanner within a few seconds and discards its findings. Cancelling a finished scan returns `404`.
 

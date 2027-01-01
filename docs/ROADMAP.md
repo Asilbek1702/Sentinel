@@ -26,11 +26,11 @@ This roadmap describes intended work, not a claim that these features already ex
 
 **Exit criteria:** parsers and normalizer work without Docker or network; all tests pass; no raw secret survives into normalized DTOs.
 
-## M2 — Secure source staging and Docker sandbox (implemented for local directories)
+## M2 — Secure source staging and Docker sandbox (implemented)
 
 - [x] Define trusted source-staging interface
-- [ ] Restrict Git checkout behavior (no submodules/hooks/scripts): moved to M5, nothing is cloned yet; `.git` is never staged
-- [x] Enforce repository/file size limits (history limits: M5)
+- [x] Restrict Git checkout behavior (no submodules/hooks/scripts)
+- [x] Enforce repository/file size limits (only one commit is fetched)
 - [x] Handle symlinks and path traversal safely
 - [x] Build/pin trusted scanner image(s)
 - [x] Implement disposable container runner with network disabled and resource limits
@@ -40,7 +40,7 @@ This roadmap describes intended work, not a claim that these features already ex
 
 **Exit criteria:** controlled synthetic repository can be scanned in disposable container; malicious test inputs cannot execute code, access network, escape mount, or exhaust unbounded resources.
 
-## M3 — Celery scanner pipeline (implemented for a trusted test directory)
+## M3 — Celery scanner pipeline (implemented)
 
 - [x] Replace placeholder `process_scan` with orchestrated scanner workflow
 - [x] Run Bandit and Gitleaks based on scan type
@@ -62,14 +62,17 @@ This roadmap describes intended work, not a claim that these features already ex
 - [ ] Unified deduplication and severity policy
 - [ ] Scanner capability matrix and scan-type mapping
 
-## M5 — Git provider integration
+## M5 — Git provider integration (public GitHub repositories implemented)
 
 - [ ] Choose GitHub App or OAuth architecture
 - [ ] Implement least-privilege authorization and token lifecycle
 - [ ] Repository discovery/sync and remote validation
-- [ ] Secure source staging with credential isolation
-- [ ] Branch/commit selection and webhook strategy
-- [ ] Tests for private repo access, revocation, SSRF, and permission boundaries
+- [x] Secure checkout of public GitHub repositories without credentials
+- [ ] Credential isolation for private repositories
+- [x] Branch/commit selection
+- [ ] Webhook strategy
+- [x] Tests for SSRF and hostile repository content
+- [ ] Tests for private repo access, revocation, and permission boundaries
 
 ## M6 — AI review layer
 
