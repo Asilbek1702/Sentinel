@@ -87,19 +87,6 @@ export default function Sidebar() {
           </div>
         ))}
       </nav>
-
-      <div className="border-t border-[#303741] p-4">
-        <div className="flex items-center gap-3 rounded-lg bg-[#191F27] p-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#303741] text-xs font-semibold">
-            ST
-          </div>
-
-          <div className="min-w-0">
-            <p className="truncate text-xs font-medium">SENTINEL Team</p>
-            <p className="text-[10px] text-[#A3ADBA]">Free workspace</p>
-          </div>
-        </div>
-      </div>
     </aside>
   );
 }

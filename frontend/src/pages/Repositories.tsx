@@ -16,6 +16,8 @@ import {
 import RepositoryCard from "../components/repositories/RepositoryCard";
 import ConnectRepositoryModal from "../components/repositories/ConnectRepositoryModal";
 import EditRepositoryModal from "../components/repositories/EditRepositoryModal";
+import NewScanModal from "../components/scans/NewScanModal";
+import { getErrorMessage } from "../lib/format";
 
 import {
   repositoryService,
@@ -28,6 +30,9 @@ export default function Repositories() {
   const [search, setSearch] = useState("");
   const [language, setLanguage] = useState("All");
   const [modalOpen, setModalOpen] = useState(false);
+
+  const [repositoryToScan, setRepositoryToScan] =
+    useState<Repository | null>(null);
 
   const [repositoryToEdit, setRepositoryToEdit] =
     useState<Repository | null>(null);
@@ -204,9 +209,7 @@ export default function Repositories() {
               Failed to load repositories
             </h3>
             <p className="mt-2 text-sm text-[#A3ADBA]">
-              {error instanceof Error
-                ? error.message
-                : "An unexpected error occurred."}
+              {getErrorMessage(error)}
             </p>
             <button
               type="button"
@@ -222,6 +225,7 @@ export default function Repositories() {
               <RepositoryCard
                 key={repository.id}
                 repository={repository}
+                onScan={setRepositoryToScan}
                 onEdit={setRepositoryToEdit}
                 onDelete={setRepositoryToDelete}
               />
@@ -255,6 +259,13 @@ export default function Repositories() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
       />
+
+      {repositoryToScan && (
+        <NewScanModal
+          repositoryId={repositoryToScan.id}
+          onClose={() => setRepositoryToScan(null)}
+        />
+      )}
 
       <EditRepositoryModal
         repository={repositoryToEdit}
@@ -315,9 +326,7 @@ export default function Repositories() {
 
             {deleteMutation.isError && (
               <p className="mt-4 text-sm text-red-400">
-                {deleteMutation.error instanceof Error
-                  ? deleteMutation.error.message
-                  : "Failed to delete repository."}
+                {getErrorMessage(deleteMutation.error)}
               </p>
             )}
 
